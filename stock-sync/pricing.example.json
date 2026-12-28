@@ -1,0 +1,9 @@
+{
+  "krw_per_eur": 1000,
+  "shipping_eur": 0,
+  "duty_factor": 1.1,
+  "eu_duty_factor": 1.0,
+  "store_fee": 0.05,
+  "min_margin": 0.1,
+  "categories": ["Jacket", "Coat", "T-shirt"]
+}
