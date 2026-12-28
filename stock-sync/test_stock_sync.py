@@ -1,5 +1,8 @@
+import tempfile
 import unittest
 from datetime import date
+
+from openpyxl import Workbook
 
 import stock_sync as s
 
@@ -23,27 +26,44 @@ class CompareTest(unittest.TestCase):
         return results[0]["kind"] if results else None
 
     def test_same_and_changed_stock(self):
-        self.assertEqual(self.kind(product("A1", "패딩 블랙"), variant("A1", "Black", {"1": 3})), s.SAME)
-        self.assertEqual(self.kind(product("A1", "패딩 블랙"), variant("A1", "Black", {"1": 1})), s.STOCK_CHANGE)
+        self.assertEqual(self.kind(product("A1234", "패딩 블랙"), variant("A1234", "Black", {"1": 3})), s.SAME)
+        self.assertEqual(self.kind(product("A1234", "패딩 블랙"), variant("A1234", "Black", {"1": 1})), s.STOCK_CHANGE)
 
     def test_sold_out(self):
-        self.assertEqual(self.kind(product("A1", "패딩 블랙"), variant("A1", "Black", {"1": 0})), s.SOLD_OUT)
-        self.assertEqual(self.kind(product("A9", "패딩 블랙"), variant("A1", "Black", {"1": 1})), s.SOLD_OUT)
+        self.assertEqual(self.kind(product("A1234", "패딩 블랙"), variant("A1234", "Black", {"1": 0})), s.SOLD_OUT)
+        self.assertEqual(self.kind(product("A9999", "패딩 블랙"), variant("A1234", "Black", {"1": 1})), s.SOLD_OUT)
 
     def test_other_color_in_stock_does_not_hide_sold_out_color(self):
-        self.assertEqual(self.kind(product("A1", "패딩 블랙"), variant("A1", "Pink", {"1": 3})), s.SOLD_OUT)
+        self.assertEqual(self.kind(product("A1234", "패딩 블랙"), variant("A1234", "Pink", {"1": 3})), s.SOLD_OUT)
 
     def test_unclear_cases_go_to_review(self):
-        self.assertEqual(self.kind(product("", "패딩 블랙"), variant("A1", "Black", {"1": 3})), s.REVIEW)
-        self.assertEqual(self.kind(product("A1", "패딩"), variant("A1", "Black", {"1": 3})), s.REVIEW)
-        self.assertEqual(self.kind(product("A9", "코트 블랙", brand="구찌"), variant("A1", "Black", {"1": 3})), s.REVIEW)
-        self.assertEqual(self.kind(product("A1", "패딩 블루"), variant("A1", "Blue", {"1": 3}),
-                                   variant("A1", "Navy", {"1": 3})), s.REVIEW)
+        self.assertEqual(self.kind(product("", "패딩 블랙"), variant("A1234", "Black", {"1": 3})), s.REVIEW)
+        self.assertEqual(self.kind(product("A1234", "패딩"), variant("A1234", "Black", {"1": 3})), s.REVIEW)
+        self.assertEqual(self.kind(product("A9999", "코트 블랙", brand="구찌"), variant("A1234", "Black", {"1": 3})), s.REVIEW)
+        self.assertEqual(self.kind(product("A1234", "패딩 블루"), variant("A1234", "Blue", {"1": 3}),
+                                   variant("A1234", "Navy", {"1": 3})), s.REVIEW)
+
+    def test_code_in_name_is_used_when_barcode_is_missing(self):
+        v = variant("J12345", "Black", {"1": 3})
+        self.assertEqual(self.kind(product("", "패딩 블랙 J12345"), v), s.SAME)
+        self.assertEqual(self.kind(product("Y", "패딩 블랙 J12345"), v), s.SAME)
+
+    def test_sizes(self):
+        live = product("A1234", "패딩 블랙", qty="4") | {"sizes": {"1": 2, "2": 1, "3": 1}}
+        results, _ = s.compare([live], [variant("A1234", "Black", {"1": 1, "2": 1, "4": 2})], CFG)
+        self.assertEqual(results[0]["kind"], s.STOCK_CHANGE)
+        self.assertEqual(results[0]["why"], "품절 사이즈: 3 / 수량 다름: 1 (스토어 2, 거래처 1) / 추가 가능: 4")
+
+    def test_identical_sizes_identify_the_color(self):
+        live = product("A1234", "패딩") | {"sizes": {"1": 2, "2": 1}}
+        results, _ = s.compare([live], [variant("A1234", "Black", {"1": 2, "2": 1}),
+                                        variant("A1234", "Pink", {"1": 1})], CFG)
+        self.assertEqual((results[0]["kind"], results[0]["variant"]["color"]), (s.SAME, "Black"))
 
     def test_other_suppliers_and_stopped_products_are_ignored(self):
-        v = variant("A1", "Black", {"1": 3})
-        self.assertIsNone(self.kind(product("A1", "패딩 블랙", seller="FZ1"), v))
-        self.assertIsNone(self.kind(product("A1", "패딩 블랙", state="판매중지"), v))
+        v = variant("A1234", "Black", {"1": 3})
+        self.assertIsNone(self.kind(product("A1234", "패딩 블랙", seller="FZ1"), v))
+        self.assertIsNone(self.kind(product("A1234", "패딩 블랙", state="판매중지"), v))
 
     def test_new_items_need_enough_sizes(self):
         _, fresh = s.compare([], [variant("N1", "Black", {"1": 1, "2": 1}), variant("N2", "Black", {"1": 9})], CFG)
@@ -62,8 +82,8 @@ class PriceTest(unittest.TestCase):
                "min_margin": 0.1, "categories": ["Jacket"]}
 
     def rows(self, price, category="Jacket"):
-        results, _ = s.compare([product("A1", "패딩 블랙", price=price)],
-                               [variant("A1", "Black", {"1": 3}, 500.0, category)], CFG)
+        results, _ = s.compare([product("A1234", "패딩 블랙", price=price)],
+                               [variant("A1234", "Black", {"1": 3}, 500.0, category)], CFG)
         return s.price_rows(results, self.PRICING)
 
     def test_low_price_is_listed_with_target(self):
@@ -76,6 +96,22 @@ class PriceTest(unittest.TestCase):
 
     def test_other_categories_are_skipped(self):
         self.assertEqual(self.rows("600000", "Handbag"), ([], 1))
+
+
+class LoadLiveTest(unittest.TestCase):
+    def test_bulk_edit_workbook(self):
+        columns = list(s.EDIT_COLUMNS.values())
+        row = {"상품번호": "10", "판매자 상품코드": "GG1", "상품명": "패딩", "재고수량": "3", "판매가": "1000",
+               "브랜드": "몽클레어", "판매자바코드": "A1234", "옵션값": "S\nM", "옵션 재고수량": "1\n2"}
+        with tempfile.TemporaryDirectory() as folder:
+            path = f"{folder}/edit.xlsx"
+            book = Workbook()
+            for line in (["수정불가"], columns, ["필수"] * len(columns), [row[c] for c in columns]):
+                book.active.append(line)
+            book.save(path)
+            live = s.load_live(path)
+        self.assertEqual(len(live), 1)
+        self.assertEqual(live[0]["sizes"], {"S": 1, "M": 2})
 
 
 if __name__ == "__main__":

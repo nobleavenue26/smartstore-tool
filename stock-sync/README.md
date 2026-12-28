@@ -9,8 +9,8 @@ python3 stock-sync/stock_sync.py \
   --config stock-sync/giglio.json --pricing stock-sync/pricing.json --out 결과.xlsx
 ```
 
-- `--live`: 스마트스토어센터 > 상품 조회/수정에서 받은 상품목록 CSV
-- `--stock`: 거래처 재고표 (csv, xlsx, ods)
+- `--live`: 스마트스토어센터 > 상품 조회/수정에서 받은 상품목록 CSV, 또는 일괄수정 엑셀. 사이즈별로 비교하려면 일괄수정 엑셀을 씁니다.
+- `--stock`: 거래처 재고표 (csv, xlsx, ods). 여러 개를 띄어 쓸 수 있습니다.
 - `--stock-date`: 재고표를 받은 날짜. 오래된 재고표면 경고합니다.
 - `--config`: 거래처별 열 이름과 판매자상품코드 접두사. 새 거래처는 `giglio.json`을 복사해 열 이름만 바꿉니다.
 - `--pricing`: 선택. `pricing.example.json`을 `pricing.json`으로 복사해 실제 값을 넣습니다. 이 저장소는 공개이므로 `pricing.json`은 커밋되지 않게 해 두었습니다.
@@ -27,8 +27,8 @@ python3 stock-sync/stock_sync.py \
 
 ## 한계
 
-- 스토어 상품목록 CSV에는 사이즈별 재고가 없어 합계로 비교합니다.
-- 상품은 판매자바코드에 적힌 거래처 코드와 상품명의 색상으로 연결합니다.
+- 상품목록 CSV에는 사이즈별 재고가 없어 합계로 비교합니다. 일괄수정 엑셀도 단독형 옵션이면 합계로 비교합니다.
+- 상품은 판매자바코드에 적힌 거래처 코드(없으면 상품명의 코드)와 상품명의 색상으로 연결합니다. 색상이 없으면 사이즈별 재고가 똑같은 색상이 하나일 때만 연결합니다.
 - 네이비와 블루처럼 비슷한 색은 한 계열로 봅니다. 후보가 둘 이상이면 확인 필요로 보냅니다.
 
 테스트: `cd stock-sync && python3 -m unittest`

@@ -34,6 +34,10 @@ SUPPLIER_COLOR_ALIASES = {
 }
 
 
+class ColumnsNotFound(SystemExit):
+    pass
+
+
 def norm(value):
     return re.sub(r"[^A-Z0-9]", "", str(value or "").upper())
 
@@ -74,7 +78,7 @@ def read_rows(path):
     if suffix == ".ods":
         return read_ods(path)
     if suffix in (".xlsx", ".xlsm"):
-        sheet = load_workbook(path, read_only=True, data_only=True).worksheets[0]
+        sheet = load_workbook(path, data_only=True).worksheets[0]
         return [["" if c is None else str(c) for c in row] for row in sheet.iter_rows(values_only=True)]
     raw = Path(path).read_bytes()
     for encoding in ("utf-8-sig", "cp949", "latin-1"):
@@ -102,7 +106,7 @@ def read_table(path, required):
                 {name: (row[i].strip() if i < len(row) else "") for name, i in positions.items()}
                 for row in rows[index + 1:] if any(row)
             ]
-    raise SystemExit(f"{path}: 필요한 열을 찾지 못했습니다: {', '.join(required)}")
+    raise ColumnsNotFound(f"{path}: 필요한 열을 찾지 못했습니다: {', '.join(required)}")
 
 
 def store_colors(name):
@@ -114,6 +118,32 @@ def supplier_colors(value):
     words = re.findall(r"[A-Z]+", value.upper())
     found = {SUPPLIER_COLOR_ALIASES.get(w, w) for w in words}
     return found & set(COLORS)
+
+
+LIST_COLUMNS = ["상품번호(스마트스토어)", "판매자상품코드", "상품명", "판매상태", "재고수량", "판매가",
+                "브랜드명", "판매자바코드"]
+EDIT_COLUMNS = {"상품번호(스마트스토어)": "상품번호", "판매자상품코드": "판매자 상품코드", "상품명": "상품명",
+                "재고수량": "재고수량", "판매가": "판매가", "브랜드명": "브랜드", "판매자바코드": "판매자바코드",
+                "옵션값": "옵션값", "옵션 재고수량": "옵션 재고수량"}
+
+
+def load_live(path):
+    """상품목록 CSV와 일괄수정 엑셀을 같은 모양으로 읽는다. 사이즈별 재고는 일괄수정 엑셀에만 있다."""
+    try:
+        return read_table(path, LIST_COLUMNS)
+    except ColumnsNotFound:
+        rows = read_table(path, list(EDIT_COLUMNS.values()))
+    live = []
+    for row in rows:
+        if not row["상품번호"].isdigit():
+            continue
+        item = {name: row[source] for name, source in EDIT_COLUMNS.items()}
+        item["판매상태"] = "판매중"
+        names, counts = item["옵션값"].split("\n"), item["옵션 재고수량"].split("\n")
+        if len(names) == len(counts) and all(c.strip() for c in counts):
+            item["sizes"] = {n.strip(): to_int(c) for n, c in zip(names, counts)}
+        live.append(item)
+    return live
 
 
 def load_supplier(path, cfg):
@@ -143,10 +173,32 @@ def available(variant):
     return {size: qty for size, qty in variant["sizes"].items() if qty > 0}
 
 
+def size_differences(store, supplier):
+    gone = [size for size, qty in store.items() if qty > 0 and not supplier.get(size)]
+    changed = [f"{size} (스토어 {store[size]}, 거래처 {supplier[size]})" for size in store
+               if supplier.get(size) and store[size] != supplier[size]]
+    added = [size for size in supplier if not store.get(size)]
+    parts = [("품절 사이즈", gone), ("수량 다름", changed), ("추가 가능", added)]
+    return " / ".join(f"{label}: {', '.join(items)}" for label, items in parts if items)
+
+
+def find_code(product, by_code):
+    """바코드가 비었거나 잘못됐으면 상품명에 적힌 거래처 코드나 디자이너 코드로 찾는다."""
+    code = norm(product["판매자바코드"])
+    if len(code) >= 5:
+        return code
+    for word in re.findall(r"[A-Za-z0-9]+", product["상품명"]):
+        if len(word) >= 6 and norm(word) in by_code:
+            return norm(word)
+    return ""
+
+
 def compare(live, variants, cfg):
     by_code = defaultdict(list)
     for v in variants:
-        by_code[norm(v["code"])].append(v)
+        designer = norm(v["designer_code"].split("~")[0])
+        for key in {norm(v["code"]), designer} - {""}:
+            by_code[key].append(v)
     brands = {norm(v["brand"]) for v in variants}
     # 한글은 norm()에서 사라지므로 한글 브랜드명은 원문 그대로 찾는다
     aliases = {k: {norm(b) for b in v} for k, v in cfg.get("brand_aliases", {}).items()}
@@ -158,21 +210,28 @@ def compare(live, variants, cfg):
             continue
         brand = p["브랜드명"]
         names = {norm(brand)} | aliases.get(brand, set())
-        code, qty = norm(p["판매자바코드"]), to_int(p["재고수량"])
+        code, qty = find_code(p, by_code), to_int(p["재고수량"])
         entry = {"product": p, "store_qty": qty, "variant": None}
         candidates = by_code.get(code, []) if code else []
 
         if candidates:
-            seen.add(code)
+            seen.update(norm(v["code"]) for v in candidates)
             title = p["상품명"].upper()
             wanted = store_colors(p["상품명"])
             matched = [v for v in candidates if v["color"] and v["color"].upper() in title] or [
                 v for v in candidates if wanted & supplier_colors(v["color"])]
+            sizes = p.get("sizes")
+            if len(matched) != 1 and sizes:
+                # 사이즈별 재고가 한 색상과 완전히 같으면 그 색상으로 본다
+                exact = [v for v in candidates if available(v) == {k: q for k, q in sizes.items() if q > 0}]
+                matched = exact if len(exact) == 1 else matched
             if len(matched) == 1:
                 variant = entry["variant"] = matched[0]
                 stock = sum(available(variant).values())
                 if stock == 0:
                     entry.update(kind=SOLD_OUT, why="거래처 재고가 0입니다")
+                elif sizes and size_differences(sizes, available(variant)):
+                    entry.update(kind=STOCK_CHANGE, why=size_differences(sizes, available(variant)))
                 elif stock != qty:
                     entry.update(kind=STOCK_CHANGE, why=f"스토어 {qty}개, 거래처 {stock}개")
                 else:
@@ -184,7 +243,7 @@ def compare(live, variants, cfg):
                 listed = ", ".join(sorted({v["color"] or "색상 없음" for v in candidates}))
                 entry.update(kind=REVIEW, why=f"모델은 있으나 색상을 확정할 수 없습니다 (거래처: {listed})")
         elif not code:
-            entry.update(kind=REVIEW, why="판매자바코드가 비어 있어 대조할 수 없습니다")
+            entry.update(kind=REVIEW, why="거래처 코드를 찾을 수 없습니다 (판매자바코드 확인)")
         elif not names & brands:
             entry.update(kind=REVIEW, why="이 재고표에 없는 브랜드입니다")
         else:
@@ -290,8 +349,8 @@ def write_report(path, results, fresh, notes, stock_date, prices=None):
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--live", required=True, help="스마트스토어센터에서 받은 상품목록 CSV")
-    parser.add_argument("--stock", required=True, help="거래처 재고표 (csv, xlsx, ods)")
+    parser.add_argument("--live", required=True, help="상품목록 CSV 또는 일괄수정 엑셀")
+    parser.add_argument("--stock", required=True, nargs="+", help="거래처 재고표 (csv, xlsx, ods), 여러 개 가능")
     parser.add_argument("--stock-date", required=True, help="재고표를 받은 날짜 YYYY-MM-DD")
     parser.add_argument("--config", required=True, help="거래처 설정 JSON")
     parser.add_argument("--pricing", help="가격 기준 JSON (선택). 공개 저장소에 올리지 말 것")
@@ -300,9 +359,8 @@ def main(argv=None):
 
     cfg = json.loads(Path(args.config).read_text(encoding="utf-8"))
     stock_date = datetime.strptime(args.stock_date, "%Y-%m-%d").date()
-    live = read_table(args.live, ["상품번호(스마트스토어)", "판매자상품코드", "상품명", "판매상태",
-                                  "재고수량", "판매가", "브랜드명", "판매자바코드"])
-    variants = load_supplier(args.stock, cfg)
+    live = load_live(args.live)
+    variants = [v for path in args.stock for v in load_supplier(path, cfg)]
     if not variants:
         sys.exit("재고표에서 상품을 하나도 읽지 못했습니다.")
     results, fresh = compare(live, variants, cfg)
