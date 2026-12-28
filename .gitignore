@@ -1,0 +1,4 @@
+# 거래처 자료, 판매 자료, 실제 가격 기준은 공개 저장소에 올리지 않는다
+stock-sync/pricing.json
+stock-sync/data/
+__pycache__/

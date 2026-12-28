@@ -1,0 +1,17 @@
+{
+  "seller_code_prefixes": ["GG"],
+  "columns": {
+    "code": "Code", "color_code": "Color Code", "color": "Color ENG", "brand": "Brand",
+    "size": "Size", "quantity": "Quantity", "name": "Name", "season": "Collection / Year",
+    "designer_code": "Sku Color", "url": "Url",
+    "category": "Category", "price": "Discounted Price"
+  },
+  "brand_aliases": {
+    "몽클레르": ["MONCLER"], "몽클레어": ["MONCLER"], "막스마라": ["MAX MARA"],
+    "에르노": ["HERNO"], "버버리": ["BURBERRY"], "스톤아일랜드": ["STONE ISLAND"], "프라다": ["PRADA"]
+  },
+  "new_item_season": "Fall/Winter 2026",
+  "new_item_min_sizes": 3,
+  "max_age_days": 2,
+  "max_sold_out_ratio": 0.3
+}
