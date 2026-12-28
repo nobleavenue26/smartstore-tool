@@ -4,7 +4,7 @@
     "code": "Code", "color_code": "Color Code", "color": "Color ENG", "brand": "Brand",
     "size": "Size", "quantity": "Quantity", "name": "Name", "season": "Collection / Year",
     "designer_code": "Sku Color", "url": "Url",
-    "category": "Category", "price": "Discounted Price"
+    "category": "Category", "origin": "Made In", "price": "Discounted Price"
   },
   "brand_aliases": {
     "몽클레르": ["MONCLER"], "몽클레어": ["MONCLER"], "막스마라": ["MAX MARA"],

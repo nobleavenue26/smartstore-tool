@@ -34,12 +34,33 @@ SUPPLIER_COLOR_ALIASES = {
 }
 
 
+# 거래처 표에 이탈리아어, 영어, 두 글자 코드가 섞여 있다
+EU_ORIGINS = {
+    "IT", "ITALY", "ITALIA", "RO", "ROMANIA", "PT", "PORTUGAL", "PORTOGALLO", "BG", "BULGARIA",
+    "HU", "HUNGARY", "UNGHERIA", "PL", "POLAND", "POLONIA", "FR", "FRANCE", "FRANCIA", "ES", "SPAIN", "SPAGNA",
+    "DE", "GERMANY", "GERMANIA", "HR", "CROATIA", "CROAZIA", "CZ", "SK", "SLOVAKIA", "SI", "SLOVENIA",
+    "LT", "LITHUANIA", "LITUANIA", "LV", "LATVIA", "LETTONIA", "EE", "ESTONIA", "GR", "GREECE", "GRECIA",
+}
+NON_EU_ORIGINS = {
+    "AM", "ARMENIA", "MD", "MOLDOVA", "MOLDAVIA", "TR", "TURKEY", "TURCHIA", "CN", "CHINA", "CINA",
+    "VN", "VIETNAM", "TN", "TUNISIA", "AL", "ALBANIA", "MA", "MOROCCO", "MAROCCO", "KH", "CAMBODIA", "CAMBOGIA",
+    "INDONESIA", "INDIA", "THAILAND", "MACAO", "JAPAN", "SERBIA", "BOSNIA", "MM", "PE",
+}
+
+
 class ColumnsNotFound(SystemExit):
     pass
 
 
 def norm(value):
     return re.sub(r"[^A-Z0-9]", "", str(value or "").upper())
+
+
+def is_eu_origin(value):
+    """EU면 True, 아니면 False, 비었거나 읽을 수 없으면 None."""
+    words = set(re.findall(r"[A-Z]+", str(value or "").upper()))
+    eu, other = bool(words & EU_ORIGINS), bool(words & NON_EU_ORIGINS)
+    return None if eu == other else eu
 
 
 def to_int(value):
@@ -161,7 +182,7 @@ def load_supplier(path, cfg):
             "name": row.get(col.get("name"), ""), "season": row.get(col.get("season"), ""),
             "designer_code": row.get(col.get("designer_code"), ""),
             "url": row.get(col.get("url"), ""), "category": row.get(col.get("category"), ""),
-            "price": 0.0, "sizes": defaultdict(int),
+            "origin": row.get(col.get("origin"), ""), "price": 0.0, "sizes": defaultdict(int),
         })
         # 사이즈마다 값이 다르면 가장 비싼 값을 기준으로 본다
         item["price"] = max(item["price"], to_float(row.get(col.get("price"), "")))
@@ -269,7 +290,9 @@ def price_rows(results, pricing):
         if not v["price"] or v["category"].upper() not in covered:
             skipped += 1
             continue
-        cost = (v["price"] + pricing["shipping_eur"]) * pricing["krw_per_eur"] * pricing["duty_factor"]
+        eu = is_eu_origin(v["origin"])
+        duty = pricing.get("eu_duty_factor", pricing["duty_factor"]) if eu else pricing["duty_factor"]
+        cost = (v["price"] + pricing["shipping_eur"]) * pricing["krw_per_eur"] * duty
         price = to_int(r["product"].get("할인가")) or to_int(r["product"]["판매가"])
         if not price:
             skipped += 1
@@ -281,8 +304,8 @@ def price_rows(results, pricing):
         if price < target:
             rows.append([r["product"]["상품번호(스마트스토어)"], r["product"]["판매자상품코드"],
                          r["product"]["상품명"], price, int(target), round(cost), round(profit),
-                         round(profit / price, 3)])
-    rows.sort(key=lambda row: row[-1])
+                         round(profit / price, 3), v["price"], v["origin"] if eu is not None else "원산지 확인 필요", duty])
+    rows.sort(key=lambda row: row[7])
     return rows, skipped
 
 
@@ -320,7 +343,7 @@ def write_report(path, results, fresh, notes, stock_date, prices=None):
         for row in rows:
             ws.append(row)
         for i, width in enumerate(widths):
-            ws.column_dimensions["ABCDEFGHIJ"[i]].width = width
+            ws.column_dimensions["ABCDEFGHIJK"[i]].width = width
         ws.freeze_panes = "A2"
         ws.auto_filter.ref = ws.dimensions
 
@@ -338,8 +361,9 @@ def write_report(path, results, fresh, notes, stock_date, prices=None):
         for v in fresh], [18, 14, 26, 35, 18, 22, 40, 50])
     if prices is not None:
         summary.append(["가격 낮음", len(prices)])
-        sheet("가격 낮음", ["상품번호", "판매자상품코드", "상품명", "현재가", "기준가", "원가", "이익", "이익률"],
-              prices, [15, 18, 55, 12, 12, 12, 12, 10])
+        sheet("가격 낮음", ["상품번호", "판매자상품코드", "상품명", "현재가", "기준가", "원가", "이익", "이익률",
+                         "매입가(유로)", "원산지", "관세계수"],
+              prices, [15, 18, 55, 12, 12, 12, 12, 10, 12, 18, 10])
         for cell in book["가격 낮음"]["H"][1:]:
             cell.number_format = "0.0%"
     summary.column_dimensions["A"].width = 16

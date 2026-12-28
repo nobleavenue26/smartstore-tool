@@ -15,9 +15,9 @@ def product(code, name, qty="3", price="1000000", brand="몽클레어", seller="
             "재고수량": qty, "판매가": price, "브랜드명": brand, "판매자바코드": code}
 
 
-def variant(code, color, sizes, price=100.0, category="Jacket"):
+def variant(code, color, sizes, price=100.0, category="Jacket", origin=""):
     return {"code": code, "color_code": color, "color": color, "brand": "MONCLER", "name": "", "category": category,
-            "season": "Fall/Winter 2026", "designer_code": "", "url": "", "price": price, "sizes": sizes}
+            "season": "Fall/Winter 2026", "designer_code": "", "origin": origin, "url": "", "price": price, "sizes": sizes}
 
 
 class CompareTest(unittest.TestCase):
@@ -90,6 +90,15 @@ class PriceTest(unittest.TestCase):
         rows, _ = self.rows("600000")
         # 500,000 / (1/1.1 - 0.05 - 0.1) = 658,682.6 -> 659,000
         self.assertEqual(rows[0][4], 659000)
+
+    def test_duty_depends_on_origin(self):
+        pricing = self.PRICING | {"duty_factor": 1.2, "eu_duty_factor": 1.0}
+        def cost(origin):
+            results, _ = s.compare([product("A1234", "패딩 블랙", price="1")],
+                                   [variant("A1234", "Black", {"1": 3}, 500.0, origin=origin)], CFG)
+            return s.price_rows(results, pricing)[0][0][5]
+        self.assertEqual([cost(o) for o in ("MADE IN ITALY", "ROMANIA|RO", "ARMENIA", "MD - MOLDOVA, REPUBLIC OF", "-")],
+                         [500000, 500000, 600000, 600000, 600000])
 
     def test_target_price_passes(self):
         self.assertEqual(self.rows("659000"), ([], 0))

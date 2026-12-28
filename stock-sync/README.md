@@ -15,6 +15,8 @@ python3 stock-sync/stock_sync.py \
 - `--config`: 거래처별 열 이름과 판매자상품코드 접두사. 새 거래처는 `giglio.json`을 복사해 열 이름만 바꿉니다.
 - `--pricing`: 선택. `pricing.example.json`을 `pricing.json`으로 복사해 실제 값을 넣습니다. 이 저장소는 공개이므로 `pricing.json`은 커밋되지 않게 해 두었습니다.
 
+`eu_duty_factor`는 FTA 원산지 신고를 해주는 거래처에서만 넣습니다. EU 원산지 상품에만 적용하고, 원산지가 비어 있으면 `duty_factor`로 계산해 표시합니다.
+
 ## 결과 시트
 
 | 시트 | 뜻 |
